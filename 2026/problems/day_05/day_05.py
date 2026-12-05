@@ -23,7 +23,20 @@ def part1(input_file: Path) -> int:
 
 
 def part2(input_file: Path) -> int:
-    return 0
+    with input_file.open() as data:
+        buttons = parse_button_functions(data.readline())
+
+    reachable_numbers = set()
+    stack = deque(["0"])
+
+    while stack:
+        current_digits = stack.pop()
+        if len(current_digits) > 4 or current_digits in reachable_numbers:
+            continue
+        reachable_numbers.add(current_digits)
+        for button in buttons:
+            stack.append(button(current_digits))
+    return sum(int(number) for number in reachable_numbers)
 
 
 def parse_button_functions(input: str) -> list[Callable]:
@@ -79,7 +92,7 @@ def run():
     root_dir = Path(__file__).absolute().parent
     assert part1(Path(root_dir, "test.txt")) == 4_268
     print("Day 5, part 1", part1(Path(root_dir, "data.txt")))
-    assert part2(Path(root_dir, "test.txt")) == 0
+    assert part2(Path(root_dir, "test.txt")) == 35_332_647
     print("Day 5, part 2", part2(Path(root_dir, "data.txt")))
 
 
