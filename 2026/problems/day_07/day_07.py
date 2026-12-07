@@ -1,67 +1,133 @@
 from collections import defaultdict, deque
+import math
 from pathlib import Path
 
 
 def part1(input_file: Path) -> str:
-    indegrees = defaultdict(int)
-    instructions = defaultdict(list)
-    locations = {}
-    pre_requisites = defaultdict(list)
-    process = deque([])
+    system, locations = make_system(input_file)
+    locs = gaussian_solve(system, locations)
+    return solve(locs, "SHOVEL")
+
+
+def part2(input_file: Path) -> str:
+    system, locations = make_system(input_file)
+    locs = gaussian_solve(system, locations)
+    return solve(locs, "X")
+
+
+def make_system(input_file: Path) -> tuple[list[dict[str, dict]], list[str]]:
+    system = []
+    locations = set()
 
     with input_file.open() as data:
         for line in data:
             match line.strip().split():
-                case [node, _, "at", coords]:
-                    instructions[node].append(("at", parse_coords(coords)))
-                    process.append(node)
-                case [node, _, offset, "from", reference]:
-                    indegrees[node] += 1
-                    pre_requisites[reference].append(node)
-                    instructions[node].append(("from", reference, parse_coords(offset)))
-                case [node, _, "between", reference_one, "and", reference_two]:
-                    indegrees[node] += 2
-                    pre_requisites[reference_one].append(node)
-                    pre_requisites[reference_two].append(node)
-                    instructions[node].append(("between", reference_one, reference_two))
-                case _:
-                    raise ValueError(f"Unknown instruction format: {line.strip()}")
+                case [source, "is", "at", coords]:
+                    locations.add(source)
+                    x, y = parse_coords(coords)
+                    system.append(
+                        {
+                            "coef": {source: 1},
+                            "b": {"x": x, "y": y},
+                        }
+                    )
+                case [source, "is", coords, "from", destination]:
+                    locations.add(source)
+                    locations.add(destination)
+                    dx, dy = parse_coords(coords)
+                    system.append(
+                        {
+                            "coef": {source: 1, destination: -1},
+                            "b": {"x": dx, "y": dy},
+                        }
+                    )
+                case [source, "is", "between", a, "and", b]:
+                    locations.add(source)
+                    locations.add(a)
+                    locations.add(b)
+                    system.append(
+                        {
+                            "coef": {source: -2, a: 1, b: 1},
+                            "b": {"x": 0, "y": 0},
+                        }
+                    )
+    return system, sorted(locations)
 
-    while process:
-        node = process.popleft()
-        if node in locations:
+
+def eliminate(other, pivot, var):
+    coef = other["coef"].get(var)
+    if coef is None:
+        return
+
+    for loc, val in pivot["coef"].items():
+        new = other["coef"].get(loc, 0) - coef * val
+
+        if abs(new) >= 1.0e-6:
+            other["coef"][loc] = new
+        else:
+            other["coef"].pop(loc, None)
+
+    other["b"]["x"] -= coef * pivot["b"]["x"]
+    other["b"]["y"] -= coef * pivot["b"]["y"]
+
+
+def gaussian_solve(system, loc_list):
+    pivot_row = {}
+    row = 0
+
+    for var in loc_list:
+        found = next(
+            (j for j in range(row, len(system)) if var in system[j]["coef"]),
+            None,
+        )
+
+        if found is None:
             continue
-        for instruction in instructions[node]:
-            match instruction:
-                case ("at", (y, x)):
-                    locations[node] = (y, x)
-                case ("from", reference, (dy, dx)):
-                    if reference not in locations:
-                        continue
-                    y, x = locations[reference]
-                    locations[node] = (y + dy, x + dx)
-                case ("between", reference_one, reference_two):
-                    if reference_one not in locations or reference_two not in locations:
-                        continue
-                    y1, x1 = locations[reference_one]
-                    y2, x2 = locations[reference_two]
-                    locations[node] = ((y1 + y2) // 2, (x1 + x2) // 2)
-                case _:
-                    raise ValueError(f"Unknown instruction format: {instruction}")
+
+        system[row], system[found] = system[found], system[row]
+
+        pivot = system[row]
+        coef = pivot["coef"][var]
+
+        for loc in pivot["coef"]:
+            pivot["coef"][loc] /= coef
+
+        pivot["b"]["x"] /= coef
+        pivot["b"]["y"] /= coef
+
+        for j in range(row + 1, len(system)):
+            eliminate(system[j], pivot, var)
+
+        pivot_row[var] = row
+        row += 1
+
+        if row >= len(system):
             break
-        for pre_requisite in pre_requisites[node]:
-            indegrees[pre_requisite] -= 1
-            if indegrees[pre_requisite] == 0:
-                process.append(pre_requisite)
 
-    shovel = locations["SHOVEL"]
-    return f"{shovel[0]},{shovel[1]}"
+    pivot_var = {r: var for var, r in pivot_row.items()}
+
+    for r in range(len(pivot_var) - 1, -1, -1):
+        for k in range(r - 1, -1, -1):
+            eliminate(system[k], system[r], pivot_var[r])
+
+    locs = {}
+    for var, r in pivot_row.items():
+        if len(system[r]["coef"]) == 1:
+            locs[var] = system[r]["b"]
+
+    return locs
 
 
-def part2(input_file: Path) -> int:
-    with input_file.open() as data:
-        pass
-    return 0
+def solve(locs, target):
+    if target not in locs:
+        return "0,0"
+        raise ValueError(f"{target} is not located")
+
+    p = locs[target]
+    x = math.floor(p["x"] + 0.5)
+    y = math.floor(p["y"] + 0.5)
+
+    return f"{x},{y}"
 
 
 def parse_coords(input: str) -> tuple[int, int]:
@@ -75,7 +141,7 @@ def run():
     root_dir = Path(__file__).absolute().parent
     assert part1(Path(root_dir, "test.txt")) == "10185,13797"
     print("Day 7, part 1", part1(Path(root_dir, "data.txt")))
-    assert part2(Path(root_dir, "test.txt")) == 0
+    assert part2(Path(root_dir, "test.txt")) == "0,0"
     print("Day 7, part 2", part2(Path(root_dir, "data.txt")))
 
 
