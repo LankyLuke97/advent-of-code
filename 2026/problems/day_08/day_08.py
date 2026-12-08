@@ -1,3 +1,4 @@
+import math
 from pathlib import Path
 
 
@@ -23,24 +24,15 @@ def part2(input_file: Path) -> str:
     password = _input[0].split(":")[1].strip()
     start = 100_000_000_000_000 + int(_input[1].split(":")[1].strip())
     length = int(_input[2].split(":")[1].strip())
-    end = start + length
-
-    n = 0
-    target_length = len(password)
-    while target_length < end:
-        n += 1
-        target_length += n
 
     solution = ""
     for i in range(length):
         index = start + i
-        iterator = n
-        current_length = target_length
         while index > len(password):
-            index = iterator + current_length - index
-            while index > len(password) and current_length - iterator >= index:
-                current_length -= iterator
-                iterator -= 1
+            iterator = int((math.sqrt(8 * (index - len(password))) + 1) // 2)
+            index = int(
+                iterator + (len(password) + (iterator * (iterator + 1) // 2)) - index
+            )
 
         solution += password[index - 1]
 
