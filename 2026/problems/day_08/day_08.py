@@ -1,7 +1,35 @@
-def part1():
-    pass
-
-def part2():
-    pass
+from pathlib import Path
 
 
+def part1(input_file: Path) -> str:
+    with input_file.open() as data:
+        input = data.readlines()
+    password = input[0].split(":")[1].strip()
+    start = int(input[1].split(":")[1].strip())
+    length = int(input[2].split(":")[1].strip())
+    end = start + length
+
+    n = 1
+    while len(password) < end:
+        password += password[n - 1 : 2 * n - 1][::-1]
+        n += 1
+
+    return password[start - 1 : end - 1]
+
+
+def part2(input_file: Path) -> str:
+    with input_file.open() as data:
+        pass
+    return ""
+
+
+def run():
+    root_dir = Path(__file__).absolute().parent
+    assert part1(Path(root_dir, "test.txt")) == "dceacbed"
+    print("Day 8, part 1", part1(Path(root_dir, "data.txt")))
+    assert part2(Path(root_dir, "test.txt")) == ""
+    print("Day 8, part 2", part2(Path(root_dir, "data.txt")))
+
+
+if __name__ == "__main__":
+    run()
