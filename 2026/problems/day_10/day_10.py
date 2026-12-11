@@ -54,17 +54,60 @@ def part1(input_file: Path) -> int:
     return answer
 
 
-def part2(input_file: Path) -> int:
-    with input_file.open() as data:
-        pass
+def solve_simultaneous(maze: list[str]) -> int:
+    robots: list[tuple[int, int]] = []
+    shelters: list[tuple[int, int]] = []
+    directions = ((-1, 0), (0, 1), (1, 0), (0, -1))
+    visited: set[tuple] = set()
+    for y, row in enumerate(maze):
+        for x, cell in enumerate(row):
+            if cell == "S":
+                shelters.append((y, x))
+            elif cell == "@":
+                robots.append((y, x))
+    search = deque([(0, robots)])
+    while search:
+        instructions, robots = search.popleft()
+        if all(robot in shelters for robot in robots):
+            return instructions
+        hash_robots = tuple(robots)
+        if hash_robots in visited:
+            continue
+        visited.add(hash_robots)
+        for dy, dx in directions:
+            new_robots = []
+            for y, x in robots:
+                ny, nx = y + dy, x + dx
+                if maze[ny][nx] != "#":
+                    new_robots.append((ny, nx))
+                else:
+                    new_robots.append((y, x))
+            search.append((instructions + 1, new_robots))
     return 0
+
+
+def part2(input_file: Path) -> int:
+    maze = []
+    answer = 1
+    with input_file.open() as data:
+        for line in data:
+            line = line.strip()
+            if line:
+                maze.append(line)
+            else:
+                answer *= solve_simultaneous(maze)
+                print(answer)
+                maze = []
+        if maze:
+            answer *= solve_simultaneous(maze)
+    return answer
 
 
 def run():
     root_dir = Path(__file__).absolute().parent
     assert part1(Path(root_dir, "test.txt")) == 48_384
     print("Day 10, part 1", part1(Path(root_dir, "data.txt")))
-    assert part2(Path(root_dir, "test.txt")) == 0
+    assert part2(Path(root_dir, "test.txt")) == 11_424
     print("Day 10, part 2", part2(Path(root_dir, "data.txt")))
 
 
