@@ -1,4 +1,6 @@
-from collections import deque
+from collections import defaultdict, deque
+from heapq import heappop, heappush
+import math
 from pathlib import Path
 
 
@@ -54,26 +56,57 @@ def part1(input_file: Path) -> int:
     return answer
 
 
+def distance_to_shelter(maze: list[str]) -> dict[tuple[int, int], int]:
+    distances = {}
+    queue = deque()
+
+    for y, row in enumerate(maze):
+        for x, cell in enumerate(row):
+            if cell == "S":
+                distances[(y, x)] = 0
+                queue.append((y, x))
+
+    directions = ((-1, 0), (0, 1), (1, 0), (0, -1))
+
+    while queue:
+        y, x = queue.popleft()
+
+        for dy, dx in directions:
+            ny, nx = y + dy, x + dx
+            if maze[ny][nx] == "#" or (ny, nx) in distances:
+                continue
+
+            distances[(ny, nx)] = distances[(y, x)] + 1
+            queue.append((ny, nx))
+
+    return distances
+
+
 def solve_simultaneous(maze: list[str]) -> int:
     robots: list[tuple[int, int]] = []
     shelters: list[tuple[int, int]] = []
     directions = ((-1, 0), (0, 1), (1, 0), (0, -1))
-    visited: set[tuple] = set()
+    visited = defaultdict(lambda: math.inf)
+    costs = distance_to_shelter(maze)
     for y, row in enumerate(maze):
         for x, cell in enumerate(row):
             if cell == "S":
                 shelters.append((y, x))
             elif cell == "@":
                 robots.append((y, x))
-    search = deque([(0, robots)])
+    search = [(max(costs[robot] for robot in robots), 0, robots)]
+    total_instructions = 1_000_000_000
     while search:
-        instructions, robots = search.popleft()
-        if all(robot in shelters for robot in robots):
-            return instructions
-        hash_robots = tuple(robots)
-        if hash_robots in visited:
+        _, instructions, robots = heappop(search)
+        if instructions >= total_instructions:
             continue
-        visited.add(hash_robots)
+        if all(robot in shelters for robot in robots):
+            total_instructions = min(total_instructions, instructions)
+            continue
+        hash_robots = tuple(robots)
+        if instructions >= visited[hash_robots]:
+            continue
+        visited[hash_robots] = instructions
         for dy, dx in directions:
             new_robots = []
             for y, x in robots:
@@ -82,8 +115,16 @@ def solve_simultaneous(maze: list[str]) -> int:
                     new_robots.append((ny, nx))
                 else:
                     new_robots.append((y, x))
-            search.append((instructions + 1, new_robots))
-    return 0
+            if instructions + 1 <= visited[tuple(new_robots)]:
+                heappush(
+                    search,
+                    (
+                        instructions + 1 + max(costs[robot] for robot in new_robots),
+                        instructions + 1,
+                        new_robots,
+                    ),
+                )
+    return total_instructions
 
 
 def part2(input_file: Path) -> int:
@@ -100,6 +141,7 @@ def part2(input_file: Path) -> int:
                 maze = []
         if maze:
             answer *= solve_simultaneous(maze)
+            print(answer)
     return answer
 
 
