@@ -1,3 +1,4 @@
+from itertools import combinations
 from collections import defaultdict, deque
 from heapq import heappop, heappush
 import math
@@ -11,10 +12,12 @@ from pathlib import Path
 # For us, that means there's a whole set of generalised cases we can ignore.
 # Simply pick a robot, BFS or DFS till the end, count moves, sum.
 # I shudder to think what part 2 may bring.
+DIRECTIONS = ((-1, 0), (0, 1), (1, 0), (0, -1))
+
+
 def solve_maze(maze: list[str]) -> int:
     robots: list[tuple[int, int]] = []
     shelters: list[tuple[int, int]] = []
-    directions = ((-1, 0), (0, 1), (1, 0), (0, -1))
     visited: set[tuple[int, int]] = set()
     for y, row in enumerate(maze):
         for x, cell in enumerate(row):
@@ -33,7 +36,7 @@ def solve_maze(maze: list[str]) -> int:
             if (y, x) in visited:
                 continue
             visited.add((y, x))
-            for dy, dx in directions:
+            for dy, dx in DIRECTIONS:
                 ny, nx = y + dy, x + dx
                 if maze[ny][nx] != "#" and (ny, nx) not in visited:
                     search.append((ny, nx, instructions + 1))
@@ -56,92 +59,132 @@ def part1(input_file: Path) -> int:
     return answer
 
 
-def distance_to_shelter(maze: list[str]) -> dict[tuple[int, int], int]:
-    distances = {}
-    queue = deque()
+def build_robot_graph(
+    maze: list[str], robot: tuple[int, int]
+) -> tuple[list[list[int]], int]:
+    distance = {robot: 0}
+    cells = [robot]
+    search = deque([robot])
 
-    for y, row in enumerate(maze):
-        for x, cell in enumerate(row):
-            if cell == "S":
-                distances[(y, x)] = 0
-                queue.append((y, x))
+    while search:
+        cell = search.popleft()
+        for dy, dx in DIRECTIONS:
+            next_cell = move(maze, cell, (dy, dx))
+            if next_cell in distance:
+                continue
+            distance[next_cell] = len(cells)
+            cells.append(next_cell)
+            search.append(next_cell)
+    return (
+        [
+            [distance[move(maze, cell, (dy, dx))] for dy, dx in DIRECTIONS]
+            for cell in cells
+        ],
+        [distance[cell] for cell in cells if maze[cell[0]][cell[1]] == "S"][0],
+    )
 
-    directions = ((-1, 0), (0, 1), (1, 0), (0, -1))
 
-    while queue:
-        y, x = queue.popleft()
+def count_instructions(maze: list[str], robots: tuple[tuple[int, int], ...]) -> int:
+    graphs = [build_robot_graph(maze, robot) for robot in robots]
+    trans = [trans for trans, _ in graphs]
+    goal = tuple(g for _, g in graphs)
+    start = (0,) * len(robots)
 
-        for dy, dx in directions:
-            ny, nx = y + dy, x + dx
-            if maze[ny][nx] == "#" or (ny, nx) in distances:
+    pairs = []
+
+    for i, j in combinations(range(len(robots)), 2):
+        dist = pair_distances(trans[i], goal[i], trans[j], goal[j])
+        pairs.append((i, j, len(trans[j]), dist))
+
+    def heuristic(state: tuple[int, ...]) -> int:
+        return max(
+            (dist[state[i] * nb + state[j]] for i, j, nb, dist in pairs), default=0
+        )
+
+    best = {start: 0}
+    heap = [(heuristic(start), 0, start)]
+
+    while heap:
+        _, g, state = heappop(heap)
+
+        if state == goal:
+            return g
+
+        if g > best[state]:
+            continue
+
+        for d in range(4):
+            next_state = tuple(trans[i][x][d] for i, x in enumerate(state))
+            next_g = g + 1
+
+            if next_g >= best.get(next_state, 1_000_000_000):
                 continue
 
-            distances[(ny, nx)] = distances[(y, x)] + 1
-            queue.append((ny, nx))
+            h = heuristic(next_state)
 
-    return distances
+            if h >= 1_000_000_000:
+                continue
+
+            best[next_state] = next_g
+
+            heappush(heap, (next_g + h, next_g, next_state))
+
+    return -1
+
+
+def move(
+    maze: list[str], cell: tuple[int, int], change: tuple[int, int]
+) -> tuple[int, int]:
+    new_cell = (cell[0] + change[0], cell[1] + change[1])
+    return cell if maze[new_cell[0]][new_cell[1]] == "#" else new_cell
+
+
+def pair_distances(
+    trans_a: list[list[int]], goal_a: int, trans_b: list[list[int]], goal_b: int
+) -> list[int]:
+    na, nb = len(trans_a), len(trans_b)
+    rev: list[list[int]] = [[] for _ in range(na * nb)]
+
+    for a in range(na):
+        for b in range(nb):
+            for d in range(4):
+                state = trans_a[a][d] * nb + trans_b[b][d]
+                rev[state].append(a * nb + b)
+
+    dist: list[int] = [1_000_000_000] * (na * nb)
+    goal = goal_a * nb + goal_b
+
+    dist[goal] = 0
+
+    search = deque([goal])
+
+    while search:
+        x = search.popleft()
+        for y in rev[x]:
+            if dist[y] == 1_000_000_000:
+                dist[y] = dist[x] + 1
+                search.append(y)
+
+    return dist
 
 
 def solve_simultaneous(maze: list[str]) -> int:
-    robots: list[tuple[int, int]] = []
-    shelters: list[tuple[int, int]] = []
-    directions = ((-1, 0), (0, 1), (1, 0), (0, -1))
-    visited = defaultdict(lambda: math.inf)
-    costs = distance_to_shelter(maze)
-    for y, row in enumerate(maze):
-        for x, cell in enumerate(row):
-            if cell == "S":
-                shelters.append((y, x))
-            elif cell == "@":
-                robots.append((y, x))
-    search = [(max(costs[robot] for robot in robots), 0, robots)]
-    total_instructions = 1_000_000_000
-    while search:
-        _, instructions, robots = heappop(search)
-        if instructions >= total_instructions:
-            continue
-        if all(robot in shelters for robot in robots):
-            total_instructions = min(total_instructions, instructions)
-            continue
-        hash_robots = tuple(robots)
-        if instructions >= visited[hash_robots]:
-            continue
-        visited[hash_robots] = instructions
-        for dy, dx in directions:
-            new_robots = []
-            for y, x in robots:
-                ny, nx = y + dy, x + dx
-                if maze[ny][nx] != "#":
-                    new_robots.append((ny, nx))
-                else:
-                    new_robots.append((y, x))
-            if instructions + 1 <= visited[tuple(new_robots)]:
-                heappush(
-                    search,
-                    (
-                        instructions + 1 + max(costs[robot] for robot in new_robots),
-                        instructions + 1,
-                        new_robots,
-                    ),
-                )
-    return total_instructions
+    robots = tuple(
+        (y, x)
+        for y, row in enumerate(maze)
+        for x, cell in enumerate(row)
+        if cell == "@"
+    )
+    return count_instructions(maze, robots)
 
 
 def part2(input_file: Path) -> int:
-    maze = []
     answer = 1
     with input_file.open() as data:
-        for line in data:
-            line = line.strip()
-            if line:
-                maze.append(line)
-            else:
-                answer *= solve_simultaneous(maze)
-                print(answer)
-                maze = []
-        if maze:
-            answer *= solve_simultaneous(maze)
-            print(answer)
+        data = data.read()
+    for maze in data.split("\n\n"):
+        answer *= solve_simultaneous(maze.split("\n"))
+
     return answer
 
 
