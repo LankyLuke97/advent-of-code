@@ -164,16 +164,12 @@ def guess_cell(circuit_board: list[list[str]], y: int, x: int) -> str | None:
 
 
 def solve_board(
-    circuit_board: list[list[str]], y: int | None = None, x: int | None = None
+    circuit_board: list[list[str]], start_search: list[tuple[int, int]] | None = None
 ) -> list[list[str]]:
     m, n = len(circuit_board), len(circuit_board[0])
     directions = ((-1, 0), (0, 1), (1, 0), (0, -1))
-    search = (
-        deque(
-            [(y, x) for y in range(m) for x in range(n) if circuit_board[y][x] == "."]
-        )
-        if y is None or x is None
-        else deque([(y, x)])
+    search = start_search or deque(
+        [(y, x) for y in range(m) for x in range(n) if circuit_board[y][x] == "."]
     )
 
     while search:
@@ -193,21 +189,26 @@ def fully_solve_board(circuit_board: list[list[str]]) -> list[list[str]]:
     m, n = len(circuit_board), len(circuit_board[0])
     traces = sum(1 if c != "#" else 0 for row in circuit_board for c in row)
     circuit_board = solve_board(circuit_board)
-    while loop_size(circuit_board, (0, 0)) != traces:
-        trace = None
-        for y in range(m):
-            for x in range(n):
-                if trace := guess_cell(circuit_board, y, x):
-                    circuit_board[y][x] = trace
-                    break
-            if trace is not None:
-                break
 
-        if trace is None:
+    while loop_size(circuit_board, (0, 0)) != traces:
+        for y, x in ((y, x) for y in range(m) for x in range(n)):
+            if circuit_board[y][x] != ".":
+                continue
+            if trace := guess_cell(circuit_board, y, x):
+                circuit_board[y][x] = trace
+                solve_board(
+                    circuit_board,
+                    [
+                        (y + dy, x + dx)
+                        for dy, dx in ((-1, 0), (0, 1), (1, 0), (0, -1))
+                        if 0 <= y + dy < m and 0 <= x + dx < n
+                    ],
+                )
+                break
+        else:
             for row in circuit_board:
                 print("".join(row))
             raise ValueError("Unable to make further deductions")
-        circuit_board = solve_board(circuit_board, y, x)
 
     for row in circuit_board:
         print("".join(row))
