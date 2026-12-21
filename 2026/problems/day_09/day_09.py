@@ -1,27 +1,243 @@
-from unicodedata import block
 from collections import deque
 from pathlib import Path
 
 
-def part1(input_file: Path) -> int:
-    with input_file.open() as data:
-        circuit_board = [list(line.strip()) for line in data]
-    circuit_board[0][0] = "F"
-    circuit_board[0][-1] = "7"
-    circuit_board[-1][0] = "L"
-    circuit_board[-1][-1] = "J"
+def loop_size(
+    circuit_board: list[list[str]],
+    from_cell: tuple[int, int],
+    to_cell: tuple[int, int] | None = None,
+    cannot_use: set[tuple[int, int]] | None = None,
+) -> int:
+    prev = cannot_use or set()
+    directions = ((-1, 0, "|F7"), (0, 1, "-7J"), (1, 0, "|LJ"), (0, -1, "-FL"))
+    count = 0
 
-    circuit_board = solve_board(circuit_board)
+    cur = from_cell
+    while cur not in prev:
+        count += 1
+        for dy, dx, live_options in directions:
+            y, x = cur[0] + dy, cur[1] + dx
+            if (
+                (y, x) not in prev
+                and 0 <= y < len(circuit_board)
+                and 0 <= x < len(circuit_board[0])
+                and circuit_board[y][x] in live_options
+            ):
+                count += 1
+                prev.add(cur)
+                cur = (y, x)
+                break
+        else:
+            # No loop
+            return -1
+    # Loop of count size
+    return count
 
+
+def cost_to_print_board(circuit_board: list[list[str]]) -> int:
     index = "|-F7LJ.#"
     costs = [2, 3, 5, 7, 11, 13, 0, 0]
-    print_cost = sum(
+    return sum(
         costs[index.index(cell)] * (1 + y + (1000 * x))
         for y, row in enumerate(circuit_board)
         for x, cell in enumerate(row)
     )
 
-    return print_cost
+
+def fill_cell(circuit_board: list[list[str]], y: int, x: int) -> str | None:
+    directions = (
+        (-1, 0, "|F7", "-LJ"),
+        (0, 1, "-7J", "|FL"),
+        (1, 0, "|LJ", "-F7"),
+        (0, -1, "-FL", "|7J"),
+    )
+    dead_options = []
+    live_options = []
+
+    for dy, dx, _, dead in directions:
+        ny, nx = y + dy, x + dx
+        if (
+            ny < 0
+            or ny >= len(circuit_board)
+            or nx < 0
+            or nx >= len(circuit_board[0])
+            or circuit_board[ny][nx] in dead
+            or circuit_board[ny][nx] == "#"
+        ):
+            dead_options.append(True)
+            live_options.append(False)
+        elif circuit_board[ny][nx] == ".":
+            dead_options.append(False)
+            live_options.append(False)
+        else:
+            dead_options.append(False)
+            live_options.append(True)
+
+    if sum(dead_options) == 2:
+        connection_indexes = tuple(i for i, dead in enumerate(dead_options) if not dead)
+    elif sum(live_options) == 2:
+        connection_indexes = tuple(i for i, live in enumerate(live_options) if live)
+    else:
+        return None
+
+    connections = {
+        (0, 1): "L",
+        (0, 2): "|",
+        (0, 3): "J",
+        (1, 2): "F",
+        (1, 3): "-",
+        (2, 3): "7",
+    }
+    return connections.get(connection_indexes)
+
+
+def guess_cell(circuit_board: list[list[str]], y: int, x: int) -> str | None:
+    directions = (
+        (-1, 0, "|F7", "-LJ"),
+        (0, 1, "-7J", "|FL"),
+        (1, 0, "|LJ", "-F7"),
+        (0, -1, "-FL", "|7J"),
+    )
+    dead_options = []
+    live_options = []
+
+    for dy, dx, _, dead in directions:
+        ny, nx = y + dy, x + dx
+        if (
+            ny < 0
+            or ny >= len(circuit_board)
+            or nx < 0
+            or nx >= len(circuit_board[0])
+            or circuit_board[ny][nx] in dead
+            or circuit_board[ny][nx] == "#"
+        ):
+            dead_options.append(True)
+            live_options.append(False)
+        elif circuit_board[ny][nx] == ".":
+            dead_options.append(False)
+            live_options.append(False)
+        else:
+            dead_options.append(False)
+            live_options.append(True)
+
+    if sum(dead_options) == 0 and sum(live_options) == 0:
+        return None
+
+    if sum(dead_options) == 2 or sum(live_options) == 2:
+        return None
+
+    live_index = [i for i, val in enumerate(live_options) if val][0]
+    option_indexes = [
+        i
+        for i, (live, dead) in enumerate(zip(live_options, dead_options))
+        if not (live or dead)
+    ]
+    to_cell = (y + directions[live_index][0], x + directions[live_index][1])
+    for option_index in option_indexes:
+        from_cell = (y + directions[option_index][0], x + directions[option_index][1])
+        if loop_size(circuit_board, from_cell, to_cell, {(y, x)}) == -1:
+            connect = tuple(sorted([live_index, option_index]))
+            break
+    else:
+        return None
+        for row in circuit_board:
+            print("".join(row))
+
+        for i in range(max(y - 1, 0), min(y + 2, len(circuit_board))):
+            s = ""
+            for j in range(max(x - 1, 0), min(x + 2, len(circuit_board[0]))):
+                s += circuit_board[i][j]
+            print(s)
+
+        print(y, x, live_index, option_indexes)
+        raise ValueError(f"Apparently, there is a loop created early at {(y, x)}")
+
+    connections = {
+        (0, 1): "L",
+        (0, 2): "|",
+        (0, 3): "J",
+        (1, 2): "F",
+        (1, 3): "-",
+        (2, 3): "7",
+    }
+    return connections.get(connect)
+
+
+def solve_board(
+    circuit_board: list[list[str]], y: int | None = None, x: int | None = None
+) -> list[list[str]]:
+    m, n = len(circuit_board), len(circuit_board[0])
+    directions = ((-1, 0), (0, 1), (1, 0), (0, -1))
+    search = (
+        deque(
+            [(y, x) for y in range(m) for x in range(n) if circuit_board[y][x] == "."]
+        )
+        if y is None or x is None
+        else deque([(y, x)])
+    )
+
+    while search:
+        y, x = search.pop()
+        if circuit_board[y][x] != ".":
+            continue
+        if cell := fill_cell(circuit_board, y, x):
+            for dy, dx in directions:
+                ny, nx = y + dy, x + dx
+                if 0 <= ny < m and 0 <= nx < n and circuit_board[ny][nx] == ".":
+                    search.append((ny, nx))
+            circuit_board[y][x] = cell
+    return circuit_board
+
+
+def fully_solve_board(circuit_board: list[list[str]]) -> list[list[str]]:
+    m, n = len(circuit_board), len(circuit_board[0])
+    traces = sum(1 if c != "#" else 0 for row in circuit_board for c in row)
+    circuit_board = solve_board(circuit_board)
+    while loop_size(circuit_board, (0, 0)) != traces:
+        trace = None
+        for y in range(m):
+            for x in range(n):
+                if trace := guess_cell(circuit_board, y, x):
+                    circuit_board[y][x] = trace
+                    break
+            if trace is not None:
+                break
+
+        if trace is None:
+            for row in circuit_board:
+                print("".join(row))
+            raise ValueError("Unable to make further deductions")
+        circuit_board = solve_board(circuit_board, y, x)
+
+    for row in circuit_board:
+        print("".join(row))
+    return circuit_board
+
+
+def part1(input_file: Path) -> int:
+    with input_file.open() as data:
+        circuit_board = [list(line.strip()) for line in data]
+
+    return cost_to_print_board(solve_board(circuit_board))
+
+
+def part2(input_file: Path) -> int:
+    with input_file.open() as data:
+        circuit_board = [list(line.strip()) for line in data]
+
+    return cost_to_print_board(fully_solve_board(circuit_board))
+
+
+def run():
+    root_dir = Path(__file__).absolute().parent
+    assert part1(Path(root_dir, "test.txt")) == 1_853_455
+    print("Day 9, part 1", part1(Path(root_dir, "data.txt")))
+    assert part2(Path(root_dir, "test.txt")) == 2_663_193
+    print("Day 9, part 2", part2(Path(root_dir, "data.txt")))
+
+
+if __name__ == "__main__":
+    run()
 
 
 def finished_board(circuit_board: list[list[str]], blockages: int) -> bool:
@@ -68,65 +284,6 @@ def finished_board(circuit_board: list[list[str]], blockages: int) -> bool:
         cur = potential
 
     return count + blockages == len(circuit_board) * len(circuit_board[0])
-
-
-def solve_board(circuit_board: list[list[str]]) -> list[list[str]]:
-    m, n = len(circuit_board), len(circuit_board[0])
-    directions = ((-1, 0), (0, 1), (1, 0), (0, -1))
-    search = deque([(y, x) for y in range(m) for x in range(n)])
-    connects_down = "|F7"
-    connects_left = "-7J"
-    connects_right = "-FL"
-    connects_up = "|LJ"
-
-    while search:
-        y, x = search.pop()
-        if circuit_board[y][x] not in ("#", "."):
-            for dy, dx in directions:
-                ny, nx = y + dy, x + dx
-                if 0 <= ny < m and 0 <= nx < n and circuit_board[ny][nx] == ".":
-                    search.append((ny, nx))
-            continue
-        if circuit_board[y][x] == "#":
-            continue
-        up = "#" if y == 0 else circuit_board[y - 1][x]
-        right = "#" if x == (n - 1) else circuit_board[y][x + 1]
-        down = "#" if y == (m - 1) else circuit_board[y + 1][x]
-        left = "#" if x == 0 else circuit_board[y][x - 1]
-        found = True
-        if (up in connects_down and down in connects_up) or (
-            right not in connects_left + "." and left not in connects_right + "."
-        ):
-            circuit_board[y][x] = "|"
-        elif (left in connects_right and right in connects_left) or (
-            up not in connects_down + "." and down not in connects_up + "."
-        ):
-            circuit_board[y][x] = "-"
-        elif (down in connects_up and right in connects_left) or (
-            up not in connects_down + "." and left not in connects_right + "."
-        ):
-            circuit_board[y][x] = "F"
-        elif (left in connects_right and down in connects_up) or (
-            right not in connects_left + "." and up not in connects_down + "."
-        ):
-            circuit_board[y][x] = "7"
-        elif (up in connects_down and right in connects_left) or (
-            down not in connects_up + "." and left not in connects_right + "."
-        ):
-            circuit_board[y][x] = "L"
-        elif (up in connects_down and left in connects_right) or (
-            down not in connects_up + "." and right not in connects_left + "."
-        ):
-            circuit_board[y][x] = "J"
-        else:
-            found = False
-
-        if found:
-            for dy, dx in directions:
-                ny, nx = y + dy, x + dx
-                if 0 <= ny < m and 0 <= nx < n and circuit_board[ny][nx] == ".":
-                    search.append((ny, nx))
-    return circuit_board
 
 
 def recursive_solve(
@@ -210,40 +367,3 @@ def recursive_solve(
         return None
 
     return None
-
-
-def part2(input_file: Path) -> int:
-    with input_file.open() as data:
-        circuit_board = [list(line.strip()) for line in data]
-    circuit_board[0][0] = "F"
-    circuit_board[0][-1] = "7"
-    circuit_board[-1][0] = "L"
-    circuit_board[-1][-1] = "J"
-
-    m, n = len(circuit_board), len(circuit_board[0])
-    blockages = sum(1 if c == "#" else 0 for row in circuit_board for c in row)
-    circuit_board = recursive_solve(circuit_board, blockages)
-
-    if circuit_board is None:
-        raise ValueError("Failed to solve")
-    index = "|-F7LJ.#"
-    costs = [2, 3, 5, 7, 11, 13, 0, 0]
-    print_cost = sum(
-        costs[index.index(cell)] * (1 + y + (1000 * x))
-        for y, row in enumerate(circuit_board)
-        for x, cell in enumerate(row)
-    )
-
-    return print_cost
-
-
-def run():
-    root_dir = Path(__file__).absolute().parent
-    assert part1(Path(root_dir, "test.txt")) == 1_853_455
-    print("Day 9, part 1", part1(Path(root_dir, "data.txt")))
-    assert part2(Path(root_dir, "test.txt")) == 2_663_193
-    print("Day 9, part 2", part2(Path(root_dir, "data.txt")))
-
-
-if __name__ == "__main__":
-    run()
