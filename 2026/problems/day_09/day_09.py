@@ -1,3 +1,4 @@
+import os
 from collections import deque
 from pathlib import Path
 
@@ -7,26 +8,48 @@ def loop_size(
     from_cell: tuple[int, int],
     to_cell: tuple[int, int] | None = None,
     cannot_use: set[tuple[int, int]] | None = None,
+    pretty=False,
 ) -> int:
     prev = cannot_use or set()
     directions = ((-1, 0, "|F7"), (0, 1, "-7J"), (1, 0, "|LJ"), (0, -1, "-FL"))
     count = 0
 
+    if pretty:
+        for row in circuit_board:
+            print("".join(row))
+        print("Checking for loop", from_cell, to_cell, cannot_use)
+        input()
+
     cur = from_cell
     while cur not in prev:
         count += 1
+        if pretty:
+            os.system("clear")
+            for i, row in enumerate(circuit_board):
+                if i != cur[0]:
+                    print("".join(row))
+                else:
+                    s = ""
+                    for j, cell in enumerate(row):
+                        if j == cur[1]:
+                            s += "O"
+                        else:
+                            s += cell
+                    print(s)
+            input()
+
         for dy, dx, live_options in directions:
             y, x = cur[0] + dy, cur[1] + dx
             if (
                 (y, x) not in prev
                 and 0 <= y < len(circuit_board)
-                and 0 <= x < len(circuit_board[0])
+                and 0 <= x < len(circuit_board[y])
                 and circuit_board[y][x] in live_options
             ):
-                count += 1
                 prev.add(cur)
                 cur = (y, x)
                 break
+
         else:
             # No loop
             return -1
@@ -107,7 +130,7 @@ def guess_cell(circuit_board: list[list[str]], y: int, x: int) -> str | None:
             ny < 0
             or ny >= len(circuit_board)
             or nx < 0
-            or nx >= len(circuit_board[0])
+            or nx >= len(circuit_board[y])
             or circuit_board[ny][nx] in dead
             or circuit_board[ny][nx] == "#"
         ):
@@ -120,10 +143,7 @@ def guess_cell(circuit_board: list[list[str]], y: int, x: int) -> str | None:
             dead_options.append(False)
             live_options.append(True)
 
-    if sum(dead_options) == 0 and sum(live_options) == 0:
-        return None
-
-    if sum(dead_options) == 2 or sum(live_options) == 2:
+    if sum(live_options) != 1 or sum(dead_options) != 1:
         return None
 
     live_index = [i for i, val in enumerate(live_options) if val][0]
@@ -133,34 +153,22 @@ def guess_cell(circuit_board: list[list[str]], y: int, x: int) -> str | None:
         if not (live or dead)
     ]
     to_cell = (y + directions[live_index][0], x + directions[live_index][1])
+    connections = []
     for option_index in option_indexes:
         from_cell = (y + directions[option_index][0], x + directions[option_index][1])
-        if loop_size(circuit_board, from_cell, to_cell, {(y, x)}) == -1:
-            connect = tuple(sorted([live_index, option_index]))
-            break
-    else:
+        if loop_size(circuit_board, from_cell, to_cell, {(y, x)}, pretty=True) == -1:
+            connections.append(tuple(sorted([live_index, option_index])))
+    if len(connections) != 1:
         return None
-        for row in circuit_board:
-            print("".join(row))
 
-        for i in range(max(y - 1, 0), min(y + 2, len(circuit_board))):
-            s = ""
-            for j in range(max(x - 1, 0), min(x + 2, len(circuit_board[0]))):
-                s += circuit_board[i][j]
-            print(s)
-
-        print(y, x, live_index, option_indexes)
-        raise ValueError(f"Apparently, there is a loop created early at {(y, x)}")
-
-    connections = {
+    return {
         (0, 1): "L",
         (0, 2): "|",
         (0, 3): "J",
         (1, 2): "F",
         (1, 3): "-",
         (2, 3): "7",
-    }
-    return connections.get(connect)
+    }.get(connections[0])
 
 
 def solve_board(
@@ -190,13 +198,18 @@ def fully_solve_board(circuit_board: list[list[str]]) -> list[list[str]]:
     traces = sum(1 if c != "#" else 0 for row in circuit_board for c in row)
     circuit_board = solve_board(circuit_board)
 
-    while loop_size(circuit_board, (0, 0)) != traces:
+    while (size := loop_size(circuit_board, (0, 0))) != traces:
+        if size != -1:
+            loop_size(circuit_board, (0, 0), pretty=True)
+            raise ValueError("Early loop")
+        else:
+            print("loop size:", size)
         for y, x in ((y, x) for y in range(m) for x in range(n)):
             if circuit_board[y][x] != ".":
                 continue
             if trace := guess_cell(circuit_board, y, x):
                 circuit_board[y][x] = trace
-                solve_board(
+                circuit_board = solve_board(
                     circuit_board,
                     [
                         (y + dy, x + dx)
@@ -206,6 +219,7 @@ def fully_solve_board(circuit_board: list[list[str]]) -> list[list[str]]:
                 )
                 break
         else:
+            loop_size(circuit_board, (0, 0), pretty=True)
             for row in circuit_board:
                 print("".join(row))
             raise ValueError("Unable to make further deductions")
